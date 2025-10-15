@@ -1,0 +1,128 @@
+name: fraudflow
+
+services:
+  redis:
+    image: redis:7-alpine
+    # AOF persistence so the stream (and later, the feature store) survives restarts
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud
+      POSTGRES_DB: fraud
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud -d fraud"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  producer:
+    build: ./services
+    command: ["python", "-m", "app.producer"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      TARGET_TPS: ${TARGET_TPS:-20}
+      FRAUD_RATE: ${FRAUD_RATE:-0.01}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: ./services
+    command: ["python", "-m", "app.worker"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_DSN: postgresql://fraud:fraud@postgres:5432/fraud
+      BLOCK_THRESHOLD: ${BLOCK_THRESHOLD:-0.90}
+      REVIEW_THRESHOLD: ${REVIEW_THRESHOLD:-0.60}
+    volumes:
+      - models:/models
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    # Scale with: docker compose up -d --scale worker=3
+
+  api:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_DSN: postgresql://fraud:fraud@postgres:5432/fraud
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # One-off: docker compose run --rm trainer
+  trainer:
+    build: ./services
+    command: ["python", "-m", "app.train"]
+    environment:
+      POSTGRES_DSN: postgresql://fraud:fraud@postgres:5432/fraud
+      TRAIN_WINDOW_HOURS: ${TRAIN_WINDOW_HOURS:-0}
+    volumes:
+      - models:/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    depends_on:
+      - worker
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  redis-data:
+  pg-data:
+  models:
+  prom-data:

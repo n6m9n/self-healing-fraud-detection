@@ -1,0 +1,92 @@
+{
+  "uid": "fraudflow",
+  "title": "FraudFlow pipeline",
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Throughput (txn/s)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] },
+      "targets": [
+        { "expr": "sum(rate(fraudflow_produced_total[1m]))", "legendFormat": "produced", "refId": "A" },
+        { "expr": "sum(rate(fraudflow_processed_total[1m]))", "legendFormat": "scored", "refId": "B" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Scoring latency (feature + inference)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(fraudflow_scoring_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.99, sum(rate(fraudflow_scoring_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p99", "refId": "B" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "End-to-end latency (stream entry → decision commit)",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(fraudflow_e2e_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.99, sum(rate(fraudflow_e2e_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p99", "refId": "B" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Decisions by outcome",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] },
+      "targets": [
+        { "expr": "sum by (decision) (rate(fraudflow_decisions_total[5m]))", "legendFormat": "{{decision}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Queue: stream depth & unacked",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 2, "fillOpacity": 0 } }, "overrides": [] },
+      "targets": [
+        { "expr": "max(fraudflow_stream_depth)", "legendFormat": "stream depth", "refId": "A" },
+        { "expr": "max(fraudflow_stream_pending)", "legendFormat": "pending (unacked)", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Flag rate (5m)",
+      "gridPos": { "x": 12, "y": 16, "w": 6, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 }, "overrides": [] },
+      "targets": [
+        { "expr": "sum(rate(fraudflow_decisions_total{decision!=\"allow\"}[5m])) / sum(rate(fraudflow_decisions_total[5m]))", "refId": "A" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Active model",
+      "gridPos": { "x": 18, "y": 16, "w": 6, "h": 8 },
+      "datasource": { "uid": "prometheus" },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "name" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } }, "overrides": [] },
+      "targets": [
+        { "expr": "max by (version) (fraudflow_model_loaded)", "legendFormat": "{{version}}", "refId": "A", "instant": true }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # dns_sd discovers every replica behind the compose service name,
+  # so `--scale worker=3` is picked up without config changes
+  - job_name: worker
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 9100
+  - job_name: producer
+    dns_sd_configs:
+      - names: ["producer"]
+        type: A
+        port: 9100
+  - job_name: api
+    static_configs:
+      - targets: ["api:8000"]

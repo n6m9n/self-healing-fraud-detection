@@ -1,0 +1,16 @@
+# Build context is the repo root (needs both dashboard/ and services/)
+FROM node:20-alpine AS ui
+WORKDIR /ui
+COPY dashboard/package.json ./
+RUN npm install --no-audit --no-fund
+COPY dashboard/ .
+RUN npm run build
+
+FROM python:3.12-slim
+WORKDIR /srv
+COPY services/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY services/app ./app
+COPY --from=ui /ui/dist /srv/static
+ENV PYTHONUNBUFFERED=1
+CMD ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
